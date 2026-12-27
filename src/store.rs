@@ -338,7 +338,7 @@ pub struct HistoryEntry {
     pub ok: bool,
 }
 
-fn config_dir() -> PathBuf {
+pub fn config_dir() -> PathBuf {
     dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("estudio-impresion")
 }
 

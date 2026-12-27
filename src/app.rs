@@ -161,6 +161,8 @@ pub struct App {
 
     // archivos
     pub files_dir: PathBuf,
+    /// Modo demostración para capturas: sin datos personales.
+    pub demo: bool,
     pub files: Vec<FileEntry>,
     pub files_filter: String,
     pub files_sort: u8,
@@ -251,6 +253,7 @@ impl App {
             opts,
             printing: false,
             files_dir,
+            demo: false,
             files: Vec::new(),
             files_filter: String::new(),
             files_sort: 0,
@@ -317,6 +320,9 @@ impl App {
 
     pub fn refresh_jobs(&mut self) {
         self.jobs_last = self.ctx.input(|i| i.time);
+        if self.demo {
+            return;
+        }
         self.spawn(|| Msg::Jobs(system::list_jobs()));
     }
 
@@ -1111,6 +1117,9 @@ impl App {
     // ------------------------------------------------------------ archivos
 
     pub fn refresh_files(&mut self) {
+        if self.demo {
+            return;
+        }
         let mut v = Vec::new();
         if let Ok(rd) = std::fs::read_dir(&self.files_dir) {
             for e in rd.flatten() {

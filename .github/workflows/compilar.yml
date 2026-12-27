@@ -1,0 +1,117 @@
+# Compila Scanor para Linux, Windows y macOS (Intel/AMD y ARM).
+# Se ejecuta en cada subida a main, en cada etiqueta v* (crea una versión con
+# los ejecutables) y a mano desde la pestaña «Actions».
+name: Compilar
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  compilar:
+    name: ${{ matrix.nombre }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nombre: Linux x86_64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            zig: true
+            archivo: scanor-linux-x86_64
+          - nombre: Linux ARM64
+            os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            zig: true
+            archivo: scanor-linux-arm64
+          - nombre: Windows x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archivo: scanor-windows-x86_64
+          - nombre: Windows ARM64
+            os: windows-latest
+            target: aarch64-pc-windows-msvc
+            archivo: scanor-windows-arm64
+          - nombre: macOS Apple Silicon
+            os: macos-latest
+            target: aarch64-apple-darwin
+            archivo: scanor-macos-arm64
+          - nombre: macOS Intel
+            os: macos-latest
+            target: x86_64-apple-darwin
+            archivo: scanor-macos-x86_64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      # Linux: zig enlaza contra una glibc antigua (2.28) para que el
+      # ejecutable funcione en casi cualquier distribución, también en ARM.
+      - name: Instalar zig
+        if: matrix.zig
+        run: |
+          pip install ziglang
+          cargo install --locked cargo-zigbuild
+
+      - name: Compilar (Linux)
+        if: matrix.zig
+        run: cargo zigbuild --release --target ${{ matrix.target }}.2.28
+
+      - name: Compilar
+        if: ${{ !matrix.zig }}
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Empaquetar (Linux / macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p paquete
+          cp target/${{ matrix.target }}/release/scanor paquete/
+          cp README.md paquete/
+          tar -czf ${{ matrix.archivo }}.tar.gz -C paquete .
+
+      - name: Empaquetar (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force paquete | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/scanor.exe paquete/
+          Copy-Item README.md paquete/
+          Compress-Archive -Path paquete/* -DestinationPath ${{ matrix.archivo }}.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archivo }}
+          path: |
+            ${{ matrix.archivo }}.tar.gz
+            ${{ matrix.archivo }}.zip
+          if-no-files-found: error
+
+  publicar:
+    name: Publicar versión
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: compilar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: paquetes
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: paquetes/*
