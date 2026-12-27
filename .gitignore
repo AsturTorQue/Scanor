@@ -1,3 +1,5 @@
 /target
 /shots
+/.tools
+/dist
 *.png.tmp
